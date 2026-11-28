@@ -1,8 +1,28 @@
 //#region EVENTOS
 window.registrarDespachoEventos = function() {
-    window.registrar("copiarOutput", "click", window.copiarTexto);
-    window.registrar("limparOutput", "click", () => window.limparPagina(false, false, false));
+    const btnCopiar = document.getElementById("copiarOutput");
+    const btnLimpar = document.getElementById("limparOutput");
+
+    if (typeof window.registrar === "function") {
+        window.registrar("copiarOutput", "click", window.copiarTexto);
+        window.registrar("limparOutput", "click", () => window.limparPagina(false, false, false));
+    } else {
+        if (btnCopiar && !btnCopiar.dataset.boundCopy) {
+            btnCopiar.addEventListener("click", window.copiarTexto);
+            btnCopiar.dataset.boundCopy = "true";
+        }
+        if (btnLimpar && !btnLimpar.dataset.boundClear) {
+            btnLimpar.addEventListener("click", () => window.limparPagina(false, false, false));
+            btnLimpar.dataset.boundClear = "true";
+        }
+    }
 };
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => window.registrarDespachoEventos());
+} else {
+    window.registrarDespachoEventos();
+}
 //#endregion
 
 let naturezasDosTexosExibidos = [];
@@ -388,16 +408,117 @@ window.parseOrdem = (valor) => {
     return isNaN(num) ? 0 : num;
 };
 
+function exibirFeedbackCopia(mensagem = "Texto copiado com sucesso!") {
+    if (typeof mostrarToast === "function") {
+        mostrarToast(mensagem);
+        return;
+    }
+
+    const toast = document.getElementById("toastCopia");
+    if (toast) {
+        toast.textContent = mensagem;
+        toast.classList.add("visivel");
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => {
+            toast.classList.remove("visivel");
+        }, 2200);
+    }
+}
+
+window.obterTextoDoDespacho = function() {
+    const resultadoEl = document.getElementById("resultado");
+    if (!resultadoEl) return "";
+
+    const linhas = Array.from(resultadoEl.querySelectorAll(".text-line"))
+        .sort((a, b) => Number(a.getAttribute("data-contexto") || 0) - Number(b.getAttribute("data-contexto") || 0));
+
+    const textoLinhas = [];
+
+    linhas.forEach(linha => {
+        const pieces = Array.from(linha.querySelectorAll(".text-piece"));
+        if (pieces.length === 0) return;
+
+        const linhaTexto = pieces.map(piece => {
+            const content = piece.querySelector(".content")?.textContent ?? "";
+            const suffix = piece.querySelector(".suffix")?.textContent ?? "";
+            return `${content}${suffix}`;
+        }).join("").replace(/\u00a0/g, " ").trim();
+
+        if (linhaTexto) {
+            textoLinhas.push(linhaTexto);
+        }
+    });
+
+    let resultadoFinal = textoLinhas.join("\n").trim();
+
+    const blocoSolicitacao = resultadoEl.querySelector(".bloco-solicitacao-resultado");
+    if (blocoSolicitacao) {
+        let txtSolicitacao = blocoSolicitacao.innerText.replace(/\u00a0/g, " ").trim();
+        if (txtSolicitacao && !txtSolicitacao.startsWith("--")) {
+            if (!/[.!?]$/.test(txtSolicitacao)) {
+                txtSolicitacao += ".";
+            }
+            resultadoFinal = resultadoFinal
+                ? `${resultadoFinal} ${txtSolicitacao}`
+                : txtSolicitacao;
+        }
+    }
+
+    if (resultadoFinal) {
+        return resultadoFinal.trim();
+    }
+
+    const clone = resultadoEl.cloneNode(true);
+    clone.querySelectorAll(".idx-badge, .bloco-cabecalho-resultado, .bloco-rodape-resultado, .bloco-solicitacao-resultado").forEach(el => el.remove());
+    return clone.innerText.replace(/\u00a0/g, " ").trim();
+};
+
 // =====================================================
 // BOTOES DO DESPACHO
 // =====================================================
 
-window.copiarTexto = function() {
-    const textoParaCopiar = window.obterTextoDoDespacho?.();
-    if (!textoParaCopiar || textoParaCopiar.trim() === "") return;
-    navigator.clipboard.writeText(textoParaCopiar).then(() => {
-        if (typeof mostrarToast === "function") mostrarToast("Texto copiado com sucesso!");
-    }).catch(err => console.error("Erro ao copiar o texto: ", err));
+window.copiarTexto = async function() {
+    const btnCopiar = document.getElementById("copiarOutput");
+    if (btnCopiar?.disabled) return;
+
+    const textoParaCopiar = window.obterTextoDoDespacho();
+    if (!textoParaCopiar) {
+        console.warn("copiarTexto: nenhum texto disponível para copiar.");
+        return;
+    }
+
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(textoParaCopiar);
+        } else {
+            const textarea = document.createElement("textarea");
+            textarea.value = textoParaCopiar;
+            textarea.setAttribute("readonly", "");
+            textarea.style.position = "fixed";
+            textarea.style.left = "-9999px";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            textarea.setSelectionRange(0, textarea.value.length);
+            const sucesso = document.execCommand("copy");
+            document.body.removeChild(textarea);
+            if (!sucesso) throw new Error("Falha no fallback document.execCommand('copy')");
+        }
+
+        if (typeof mostrarToast === "function") {
+            mostrarToast("Texto copiado com sucesso!");
+        } else {
+            const toast = document.getElementById("toastCopia");
+            if (toast) {
+                toast.textContent = "Texto copiado com sucesso!";
+                toast.classList.add("visivel");
+                clearTimeout(toast._timer);
+                toast._timer = setTimeout(() => toast.classList.remove("visivel"), 2200);
+            }
+        }
+    } catch (err) {
+        console.error("Erro ao copiar o texto:", err);
+    }
 };
 
 // LIMPA A PAGINA INTEIRA

@@ -1,20 +1,16 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // 1. Elementos de Controle (Mostrar / Esconder)
     const btnToggleDados = document.getElementById('btnToggleDados');
     const containerDados = document.getElementById('containerDados');
 
-    // 2. Inputs de Identificação e Localização
     const camposIds = ['nome', 'contato', 'cidade', 'bairro', 'endereco', 'numero', 'complemento'];
     const inputs = {};
     camposIds.forEach(id => {
         inputs[id] = document.getElementById(id);
     });
 
-    // 3. Select de Solicitação e Área de Resultado
     const selectSolicita = document.getElementById('solicita');
     const resultadoDiv = document.getElementById('resultado');
 
-    // --- FUNÇÃO: LIMPAR CAMPOS GLOBAIS ---
     function limparCamposGlobais() {
         camposIds.forEach(id => {
             if (inputs[id]) inputs[id].value = '';
@@ -22,7 +18,6 @@ document.addEventListener('DOMContentLoaded', () => {
         atualizarCabecalhoDespacho();
     }
 
-    // --- FUNÇÃO: MOSTRAR / ESCONDER CAMPOS (INICIA OCULTO) ---
     if (btnToggleDados && containerDados) {
         containerDados.classList.add('oculto');
         btnToggleDados.textContent = '▶ Mostrar Identificação e Localização';
@@ -39,7 +34,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // --- FUNÇÃO: ATUALIZAR CABEÇALHO / GLOBAIS NO RESULTADO DO DESPACHO ---
     function atualizarCabecalhoDespacho() {
         if (!resultadoDiv) return;
 
@@ -50,9 +44,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const endereco = inputs.endereco?.value.trim() || '';
         const numero = inputs.numero?.value.trim() || '';
         const complemento = inputs.complemento?.value.trim() || '';
-        const solicitacao = selectSolicita?.value?.trim() || '';
 
-        let blocoCabecalho = resultadoDiv.querySelector('.bloco-cabecalho-resultado');
+        let blocoCabecalho =
+            resultadoDiv.querySelector('#despacho-header') ||
+            resultadoDiv.querySelector('.bloco-cabecalho-resultado');
+
         const linhas = [];
 
         if (nome || contato) {
@@ -73,17 +69,14 @@ document.addEventListener('DOMContentLoaded', () => {
             linhas.push(`<strong>LOCALIZAÇÃO:</strong> ${partesEndereco.join(' ')}`);
         }
 
-        if (solicitacao) {
-            linhas.push(`${solicitacao}`);
-        }
-
         if (linhas.length === 0) {
-            if (blocoCabecalho) blocoCabecalho.remove();
+            if (blocoCabecalho) blocoCabecalho.innerHTML = '';
             return;
         }
 
         if (!blocoCabecalho) {
             blocoCabecalho = document.createElement('div');
+            blocoCabecalho.id = 'despacho-header';
             blocoCabecalho.className = 'bloco-cabecalho-resultado';
             resultadoDiv.prepend(blocoCabecalho);
         }
@@ -91,26 +84,66 @@ document.addEventListener('DOMContentLoaded', () => {
         blocoCabecalho.innerHTML = linhas.join('<br>');
     }
 
-    // --- ESCUTA DIGITAÇÃO NOS INPUTS ---
+    function atualizarSolicitacaoDespacho() {
+        if (!resultadoDiv) return;
+
+        const rawSolicitacao = selectSolicita?.value?.trim() || '';
+        const textoOpcaoSelecionada =
+            selectSolicita && selectSolicita.selectedIndex > 0
+                ? selectSolicita.options[selectSolicita.selectedIndex]?.text?.trim() || ''
+                : '';
+
+        const solicitacao =
+            rawSolicitacao && !rawSolicitacao.startsWith('--')
+                ? rawSolicitacao
+                : textoOpcaoSelecionada && !textoOpcaoSelecionada.startsWith('--')
+                ? textoOpcaoSelecionada
+                : '';
+
+        let blocoSolicitacao = resultadoDiv.querySelector('.bloco-solicitacao-resultado');
+
+        if (!solicitacao) {
+            if (blocoSolicitacao) blocoSolicitacao.remove();
+            return;
+        }
+
+        if (!blocoSolicitacao) {
+            blocoSolicitacao = document.createElement('div');
+            blocoSolicitacao.className = 'bloco-solicitacao-resultado';
+
+            const footer = resultadoDiv.querySelector('#despacho-footer');
+            if (footer) {
+                footer.appendChild(blocoSolicitacao);
+            } else {
+                resultadoDiv.appendChild(blocoSolicitacao);
+            }
+        }
+
+        blocoSolicitacao.textContent = solicitacao;
+    }
+
     camposIds.forEach(id => {
         if (inputs[id]) {
             inputs[id].addEventListener('input', atualizarCabecalhoDespacho);
         }
     });
 
-    // --- ESCUTA SELEÇÃO EM #solicita ---
     if (selectSolicita) {
         selectSolicita.addEventListener('change', () => {
-            atualizarCabecalhoDespacho();
+            atualizarSolicitacaoDespacho();
             window.gerarDespacho?.();
         });
     }
 
-    // Sincroniza quando o despacho atualiza os campos globais
     window.atualizarDisplayGlobais = function () {
         atualizarCabecalhoDespacho();
+        atualizarSolicitacaoDespacho();
     };
 
     window.atualizarCabecalhoDespacho = atualizarCabecalhoDespacho;
     window.limparCamposGlobais = limparCamposGlobais;
+
+    if (typeof window.registrarDespachoEventos === 'function') {
+        window.registrarDespachoEventos();
+    }
 });
