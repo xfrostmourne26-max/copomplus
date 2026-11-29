@@ -6,7 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let sortables = [];
     let mainSortable = null;
     let isOutlineOn = false;
-    let isSortDragOn = true;
+    let isSortDragOn = false;
     //#endregion
 
     // Evita que contenteditable nativo roube o arraste do SortableJS
@@ -20,28 +20,44 @@ document.addEventListener('DOMContentLoaded', () => {
         return Boolean(estadoEditando || (textEditor && textEditor.classList.contains('modo-edicao-ativo')));
     };
 
+    const isModoComplementandoAtivo = () => {
+        return Boolean(typeof EstadoFluxo !== 'undefined' && window.estadoAtual === EstadoFluxo.COMPLEMENTANDO);
+    };
+
+    // Permite arrastar apenas em EDIÇÃO ou COMPLEMENTANDO
+    const podeArrastarNoEstadoAtual = () => {
+        return isModoEdicaoAtivo() || isModoComplementandoAtivo();
+    };
+
     const deveBloquearBloco = (idCard) => {
-        // No modo edição, todos os blocos podem ser movidos
+        if (!podeArrastarNoEstadoAtual()) {
+            return true;
+        }
+
+        // Em modo edição, nenhum bloco é bloqueado
         if (isModoEdicaoAtivo()) {
             return false;
         }
 
-        if (typeof EstadoFluxo !== 'undefined') {
-            // Na complementação, apenas o bloco sendo criado pode ser movido
-            if (window.estadoAtual === EstadoFluxo.COMPLEMENTANDO) {
-                return idCard !== 'bloco_complemento_output';
-            }
-            if (window.estadoAtual === EstadoFluxo.CATEGORIZANDO) {
-                return idCard !== 'bloco_categoria_output';
-            }
+        // Em complementação, apenas o bloco sendo criado pode ser movido
+        if (isModoComplementandoAtivo()) {
+            return idCard !== 'bloco_complemento_output';
         }
 
-        // Em outros estados fora do modo edição, bloqueia blocos normais
-        return (idCard !== 'bloco_complemento_output' && idCard !== 'bloco_categoria_output');
+        return true;
+    };
+
+    const aplicarEstadoSortableNosControles = () => {
+        const permitido = podeArrastarNoEstadoAtual();
+        isSortDragOn = permitido;
+
+        if (mainSortable) mainSortable.option('disabled', !permitido);
+        sortables.forEach(s => s.option('disabled', !permitido));
     };
 
     const sincronizarBloqueiosDeBlocos = () => {
         if (!textEditor) return;
+
         const blocks = textEditor.querySelectorAll('.text-piece');
         blocks.forEach(block => {
             const idCard = block.getAttribute('data-card-id');
@@ -53,6 +69,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 block.setAttribute('draggable', 'true');
             }
         });
+
+        aplicarEstadoSortableNosControles();
     };
     //#endregion
 
@@ -103,12 +121,19 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const onDragStart = (evt) => {
+        if (!podeArrastarNoEstadoAtual()) {
+            return false;
+        }
+
+        const item = evt.item;
+        if (!item || item.classList.contains('locked-piece') || deveBloquearBloco(item.getAttribute('data-card-id'))) {
+            return false;
+        }
+
         if (window.getSelection) {
             window.getSelection().removeAllRanges();
         }
-        if (evt.item) {
-            evt.item.classList.add('sortable-dragging');
-        }
+        item.classList.add('sortable-dragging');
         document.body.classList.add('is-dragging-piece');
     };
 
@@ -144,19 +169,23 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!textEditor) return;
         if (mainSortable) mainSortable.destroy();
 
+        const permitido = podeArrastarNoEstadoAtual();
+
         mainSortable = new Sortable(textEditor, {
             group: 'context-lines',
             draggable: '.text-line',
             animation: 150,
             filter: '.locked-piece, .bloco-cabecalho-resultado, .bloco-rodape-resultado',
             preventOnFilter: true,
-            disabled: !isSortDragOn,
+            disabled: !permitido,
             onStart: onDragStart,
             onEnd: onDragEnd
         });
     };
 
     const initLineSortable = (lineElement) => {
+        const permitido = podeArrastarNoEstadoAtual();
+
         const s = new Sortable(lineElement, {
             group: {
                 name: 'shared-pieces',
@@ -168,7 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
             preventOnFilter: true,
             forceFallback: false,
             animation: 150,
-            disabled: !isSortDragOn,
+            disabled: !permitido,
             onStart: onDragStart,
             onEnd: onDragEnd
         });
@@ -203,9 +232,8 @@ document.addEventListener('DOMContentLoaded', () => {
         footer.className = 'bloco-rodape-resultado';
         textEditor.appendChild(footer);
 
-        isSortDragOn = true;
         initMainSortable();
-        window.ativarSortDrag();
+        sincronizarBloqueiosDeBlocos();
 
         if (typeof window.atualizarDisplayGlobais === 'function') {
             window.atualizarDisplayGlobais();
@@ -234,12 +262,11 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     //#endregion
 
-    //#region MODO EDIÇÃO
+    //#region MODO EDIÇÃO E COMPLEMENTAÇÃO
     window.ativarModoEdicao = () => {
         if (!textEditor) return;
         textEditor.classList.add('modo-edicao-ativo');
         sincronizarBloqueiosDeBlocos();
-        window.ativarSortDrag();
         atualizarBlocoTextoUI();
         if (typeof window.atualizarDisplayGlobais === 'function') window.atualizarDisplayGlobais();
     };
@@ -259,7 +286,6 @@ document.addEventListener('DOMContentLoaded', () => {
             textEditor?.classList.remove('modo-edicao-ativo');
         }
         sincronizarBloqueiosDeBlocos();
-        window.ativarSortDrag();
     };
     //#endregion
 
@@ -296,14 +322,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const contentEl = blocoExistente.querySelector('.content');
             if (contentEl) contentEl.innerText = texto;
 
-            if (deveBloquearBloco(idCard)) {
-                blocoExistente.classList.add('locked-piece');
-                blocoExistente.setAttribute('draggable', 'false');
-            } else {
-                blocoExistente.classList.remove('locked-piece');
-                blocoExistente.setAttribute('draggable', 'true');
-            }
-
             const linhaAtual = blocoExistente.closest('.text-line');
             const pesoAtual = parseFloat(blocoExistente.getAttribute('data-peso') || 9999);
 
@@ -332,11 +350,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         sincronizarBloqueiosDeBlocos();
-
-        if (!isSortDragOn) {
-            window.ativarSortDrag();
-        }
-
         atualizarBlocoTextoUI();
     };
 
@@ -405,25 +418,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     //#region Drag, Drop & Outlines (Visuais)
     window.ativarSortDrag = () => {
-        isSortDragOn = true;
-        if (mainSortable) mainSortable.option('disabled', false);
-        sortables.forEach(s => s.option('disabled', false));
         sincronizarBloqueiosDeBlocos();
         if (typeof window.atualizarDisplayGlobais === 'function') window.atualizarDisplayGlobais();
     };
 
     window.desativarSortDrag = () => {
-        const estadoPermiteDrag = (typeof EstadoFluxo !== 'undefined') &&
-            (window.estadoAtual === EstadoFluxo.COMPLEMENTANDO || window.estadoAtual === EstadoFluxo.EDITANDO);
-
-        if (estadoPermiteDrag) {
-            window.ativarSortDrag();
+        // Se ainda estiver em COMPLEMENTANDO ou EDITANDO, mantém permitido
+        if (podeArrastarNoEstadoAtual()) {
+            sincronizarBloqueiosDeBlocos();
+            if (typeof window.atualizarDisplayGlobais === 'function') window.atualizarDisplayGlobais();
             return;
         }
 
         isSortDragOn = false;
         if (mainSortable) mainSortable.option('disabled', true);
         sortables.forEach(s => s.option('disabled', true));
+        sincronizarBloqueiosDeBlocos();
         if (typeof window.atualizarDisplayGlobais === 'function') window.atualizarDisplayGlobais();
     };
 
