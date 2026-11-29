@@ -6,7 +6,8 @@ window.registrarEditorEventos = function() {
     const btnSalvarEdicaoElement = document.getElementById("btnSalvarEdicao");
     const btnCancelarEdicaoElement = document.getElementById("btnCancelarEdicao");
 
-    if (btnModoEdicaoElement) {
+    if (btnModoEdicaoElement && !btnModoEdicaoElement.dataset.boundEditMode) {
+        btnModoEdicaoElement.dataset.boundEditMode = "true";
         btnModoEdicaoElement.addEventListener("click", async () => {
             if (window.estadoAtual !== EstadoFluxo.EDITANDO) {
                 await window.iniciarModoEdicao();
@@ -14,7 +15,8 @@ window.registrarEditorEventos = function() {
         });
     }
 
-    if (btnSalvarEdicaoElement) {
+    if (btnSalvarEdicaoElement && !btnSalvarEdicaoElement.dataset.boundSaveEdit) {
+        btnSalvarEdicaoElement.dataset.boundSaveEdit = "true";
         btnSalvarEdicaoElement.addEventListener("click", async () => {
             if (window.estadoAtual === EstadoFluxo.EDITANDO) {
                 const resultado = await window.salvarCardsModificados();
@@ -32,7 +34,8 @@ window.registrarEditorEventos = function() {
         });
     }
 
-    if (btnCancelarEdicaoElement) {
+    if (btnCancelarEdicaoElement && !btnCancelarEdicaoElement.dataset.boundCancelEdit) {
+        btnCancelarEdicaoElement.dataset.boundCancelEdit = "true";
         btnCancelarEdicaoElement.addEventListener("click", async () => {
             if (window.estadoAtual === EstadoFluxo.EDITANDO) {
                 await window.cancelarModoEdicao();
@@ -177,6 +180,7 @@ const alternarBotoesEdicao = (isEditando) => {
     const btnGrid = document.getElementById("btnGrid");
     const btnOutlines = document.getElementById("btnOutlines");
     const camposDinamicos = document.getElementById("camposDinamicos");
+    const resultadoEl = document.getElementById("resultado");
 
     window.PainelEdicao(isEditando);
 
@@ -190,6 +194,10 @@ const alternarBotoesEdicao = (isEditando) => {
 
     document.body.classList.toggle("mostrar-grid", isEditando);
     document.body.classList.toggle("mostrar-outlines", isEditando);
+
+    if (resultadoEl) {
+        resultadoEl.classList.toggle("modo-edicao-ativo", isEditando);
+    }
 
     if (camposDinamicos) {
         camposDinamicos.classList.toggle("modo-edicao", isEditando);
@@ -226,17 +234,19 @@ window.iniciarModoEdicao = async function() {
     if (window.sortableExibicao) window.sortableExibicao.option("disabled", false);
 
     window.atualizarFormulario?.();
+    window.sincronizarEstadoEdicao?.();
 
     showBtnCateg(true);
     showBtnCards(true);
     window.desabilitarBotoesAcoes?.();
-    window.mostrarToast("Modo Edição ativado: Mova/redimensione os cards ou clique em </> para EXCLUIR.");
+    window.mostrarToast("Modo Edição ativado: Mova/redimensione todos os cards e blocos de texto.");
 };
 
 window.reaplicarEventosModoEdicao = function() {
     if (window.estadoAtual !== EstadoFluxo.EDITANDO) return;
 
     alternarBotoesEdicao(true);
+    window.ativarModoEdicao?.();
     configurarGridStack(true);
     showBtnCards(true);
 };
@@ -261,8 +271,10 @@ window.limparInterfaceModoEdicao = async function() {
 window.finalizarModoEdicaoComSucesso = async function() {
     const idCateg = obterIdCategoriaAtiva();
     await window.limparInterfaceModoEdicao();
-    await db.carregarDadosDaCategoria(idCateg);
-    window.atualizarFormulario?.();
+    if (idCateg) {
+        await db.carregarDadosDaCategoria(idCateg);
+        window.atualizarFormulario?.();
+    }
 };
 
 window.cancelarModoEdicao = async function() {
@@ -273,8 +285,10 @@ window.cancelarModoEdicao = async function() {
     const idCateg = obterIdCategoriaAtiva();
     window.mostrarToast("Cancelando edição e restaurando layout original...");
     await window.limparInterfaceModoEdicao();
-    await db.carregarDadosDaCategoria(idCateg);
-    window.atualizarFormulario?.();
+    if (idCateg) {
+        await db.carregarDadosDaCategoria(idCateg);
+        window.atualizarFormulario?.();
+    }
     window.mostrarToast("Edição cancelada!");
 };
 
@@ -292,17 +306,25 @@ window.salvarCardsModificados = async function() {
             if (isNaN(idCard)) return;
 
             const tabela = contentDiv.getAttribute('data-tabela') || 'campos_formulario';
-            const payload = { id: idCard, grid_x: node.x, grid_y: node.y, grid_w: node.w, grid_h: node.h };
+            if (!atualizacoes[tabela]) atualizacoes[tabela] = {};
 
-            atualizacoes[tabela][idCard] = payload;
+            atualizacoes[tabela][idCard] = {
+                id: idCard,
+                grid_x: node.x,
+                grid_y: node.y,
+                grid_w: node.w,
+                grid_h: node.h
+            };
         });
     }
 
     // Guarda nova ordem dos blocosTextos
     posicoesTextos.forEach(pos => {
-        const idStr = pos.idCard;
-        const isOpcao = String(idStr).startsWith('opcao_');
-        const idInt = parseInt(String(idStr).replace(/\D/g, ''), 10);
+        const idStr = String(pos.idCard || "");
+        if (!idStr || idStr.startsWith("bloco_")) return;
+
+        const isOpcao = idStr.startsWith('opcao_');
+        const idInt = parseInt(idStr.replace(/\D/g, ''), 10);
         if (isNaN(idInt)) return;
 
         const tabela = isOpcao ? 'lista_opcao' : 'campos_formulario';
@@ -332,7 +354,13 @@ window.salvarCardsModificados = async function() {
 
 //#region EDIÇÃO DE DADOS EXISTENTES
 window.sincronizarTelaEditor = function() {
-    // Standby para atualização dinâmica durante edição
+    if (window.estadoAtual === EstadoFluxo.EDITANDO) {
+        window.ativarModoEdicao?.();
+        configurarGridStack(true);
+        showBtnCards(true);
+    } else if (typeof window.sincronizarEstadoEdicao === "function") {
+        window.sincronizarEstadoEdicao();
+    }
 };
 
 window.abrirEdicaoCategoria = async function() {
@@ -398,7 +426,6 @@ window.abrirEdicaoCard = async function(evento) {
         const dropdownPai = window.listasDaCategoria?.find(l => String(l.id) === String(idCard));
 
         if (!valorSelecionado || valorSelecionado.trim() === "") {
-            // Editando o "Pai" da Lista (O próprio Dropdown)
             ["btnRegistrar", "btnCancelar", "novoCardCampos", "listaNome", "regraOculto"].forEach(id => {
                 window.alterarVisibilidadeElemento(id, true);
             });
@@ -601,7 +628,7 @@ window.salvarNovosDados = async function() {
 
             if (currentEditState === EditState.CATEG) {
                 await db.carregarCategorias();
-            } else {
+            } else if (idCategAtiva) {
                 await db.carregarDadosDaCategoria(idCategAtiva);
             }
 
@@ -769,8 +796,6 @@ window.entregarDadosParaEdicao = function(idItem, estadoEdicao, tipoTabela) {
 };
 //#endregion
 
-//#endregion
-
 //#region EXCLUSAO
 
 window.abrirExclusaoCategoria = async function(evento) {
@@ -802,42 +827,51 @@ window.abrirExclusaoCategoria = async function(evento) {
             window.categoriaSelecionada = null;
             window.camposDaCategoria = [];
             window.listasDaCategoria = [];
-            window.limparPagina?.(true);
+            window.limparTodosBlocoTexto?.();
             await db.carregarCategorias();
         }
     } catch (error) {
         console.error("Erro ao excluir categoria:", error);
-        alert(`Erro ao excluir categoria: ${error.message || error}`);
+        window.mostrarToast("Erro ao excluir categoria.");
     }
 };
 
 window.abrirExclusaoCard = async function(evento) {
     if (window.estadoAtual !== EstadoFluxo.EDITANDO || currentEditState !== EditState.DEFAULT) return;
     evento?.preventDefault();
+    evento?.stopPropagation();
 
-    const contentDiv = evento.currentTarget?.closest('.grid-stack-item-content');
+    const contentDiv = evento.currentTarget.closest('.grid-stack-item-content');
     if (!contentDiv) return;
 
-    const idCard = Number(contentDiv.getAttribute('data-id'));
+    const idCard = contentDiv.getAttribute('data-id');
     const tabela = contentDiv.getAttribute('data-tabela') || 'campos_formulario';
-    if (!Number.isInteger(idCard) || idCard <= 0) return;
+    if (!idCard) return;
 
-    if (!confirm("Tem certeza que deseja EXCLUIR este item permanentemente?")) {
+    if (!confirm("Tem certeza que deseja EXCLUIR este card permanentemente?")) {
         return;
     }
 
     try {
-        const idCateg = obterIdCategoriaAtiva();
-        const sucesso = await db.deletarCampo(idCard, tabela);
+        let sucesso = false;
+        if (tabela === 'lista_formulario') {
+            sucesso = await db.deletarListaDB(idCard);
+        } else {
+            sucesso = await db.deletarCampoNormalDB(idCard);
+        }
+
         if (sucesso) {
-            window.mostrarToast("Item excluído com sucesso!");
-            await db.carregarDadosDaCategoria(idCateg);
-            window.reaplicarEventosModoEdicao();
+            window.mostrarToast("Card excluído com sucesso!");
+            const idCateg = obterIdCategoriaAtiva();
+            if (idCateg) {
+                await db.carregarDadosDaCategoria(idCateg);
+                window.atualizarFormulario?.();
+                window.reaplicarEventosModoEdicao();
+            }
         }
     } catch (error) {
-        console.error("Erro ao excluir item:", error);
-        alert(`Erro ao excluir item: ${error.message || error}`);
+        console.error("Erro ao excluir card:", error);
+        window.mostrarToast("Erro ao excluir card.");
     }
 };
-
 //#endregion

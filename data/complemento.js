@@ -329,7 +329,9 @@ window.adicionarOpcaoPendente = function() {
     }
 
     const blocoFantasma = document.querySelector('.text-piece[data-card-id="bloco_complemento_output"]');
-    const ordemContexto = blocoFantasma ? parseInt(blocoFantasma.getAttribute('data-ordem-contexto') || 0, 10) : 0;
+    const ordemContexto = blocoFantasma
+        ? parseInt(blocoFantasma.closest('.text-line')?.getAttribute('data-contexto') ?? blocoFantasma.getAttribute('data-ordem-contexto') ?? 0, 10)
+        : 0;
     const ordemExibicao = blocoFantasma ? parseFloat(blocoFantasma.getAttribute('data-peso') || 0) : 0;
 
     window.opcoesPendentesLista.push({
@@ -392,12 +394,46 @@ function renderizarOpcoesPendentes() {
 
 //#region Sincronização da Tela Durante Complementação
 
+function capturarPosicaoBlocoComplemento() {
+    const blocoFantasma = document.querySelector('.text-piece[data-card-id="bloco_complemento_output"]');
+    if (!blocoFantasma) return null;
+
+    const linha = blocoFantasma.closest('.text-line');
+    const contexto = linha
+        ? parseInt(linha.getAttribute('data-contexto') ?? 0, 10)
+        : parseInt(blocoFantasma.getAttribute('data-ordem-contexto') ?? 0, 10);
+    const peso = parseFloat(blocoFantasma.getAttribute('data-peso') ?? 0);
+
+    return {
+        contexto: Number.isNaN(contexto) ? 0 : contexto,
+        peso: Number.isNaN(peso) ? 0 : peso
+    };
+}
+
+function restaurarPosicaoBlocoComplemento(posSalva) {
+    if (!posSalva) return;
+    const blocoFantasma = document.querySelector('.text-piece[data-card-id="bloco_complemento_output"]');
+    const linhaAlvo = document.querySelector(`.text-line[data-contexto="${posSalva.contexto}"]`);
+    if (!blocoFantasma || !linhaAlvo) return;
+
+    blocoFantasma.setAttribute('data-peso', posSalva.peso);
+    blocoFantasma.setAttribute('data-ordem-contexto', posSalva.contexto);
+
+    if (blocoFantasma.parentElement !== linhaAlvo) {
+        linhaAlvo.appendChild(blocoFantasma);
+    }
+
+    window.posicaoSugeridaProximaOpcao = { contexto: posSalva.contexto, peso: posSalva.peso };
+    window.sincronizarEstadoEdicao?.();
+}
+
 window.sincronizarTela = function() {
     if (window.estadoAtual === EstadoFluxo.EDITANDO) {
         window.sincronizarTelaEditor();
         return;
     }
 
+    const posAntes = capturarPosicaoBlocoComplemento();
     const estado = obterEstadoDoComplemento();
 
     window.alterarVisibilidadeElemento("novoCardCampos", !!estado.tipo);
@@ -422,7 +458,12 @@ window.sincronizarTela = function() {
         estado.valorNomeOpcao
     );
 
+    if (posAntes) {
+        window.posicaoSugeridaProximaOpcao = posAntes;
+    }
+
     window.atualizarFormulario();
+    restaurarPosicaoBlocoComplemento(posAntes);
 };
 
 //#region MODULOS AJUDANTES
@@ -699,7 +740,10 @@ window.entregarDadosDoComplemento = function() {
     const blocoFantasma = document.querySelector('.text-piece[data-card-id="bloco_complemento_output"]');
 
     if (blocoFantasma) {
-        _ordemContexto = parseInt(blocoFantasma.getAttribute('data-ordem-contexto') || 0, 10);
+        const linha = blocoFantasma.closest('.text-line');
+        _ordemContexto = linha
+            ? parseInt(linha.getAttribute('data-contexto') ?? 0, 10)
+            : parseInt(blocoFantasma.getAttribute('data-ordem-contexto') || 0, 10);
         _ordemExibicao = parseFloat(blocoFantasma.getAttribute('data-peso') || 0);
     } else if (typeof window.obterDadosDeCadaBlocoTexto === 'function') {
         const todosBlocos = window.obterDadosDeCadaBlocoTexto();

@@ -51,7 +51,7 @@ window.atualizarFormulario = function() {
     timeoutFormulario = setTimeout(() => {
         window.atualizarOcultados?.();
         window.gerarDespacho?.();
-    }, 200);
+    }, 120);
 };
 
 //#region EventHandlers

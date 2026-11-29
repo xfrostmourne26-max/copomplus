@@ -145,6 +145,21 @@
     white-space: nowrap; /* Impede que o texto quebre de linha */
 }
 
+.text-piece.locked-piece {
+    cursor: default;
+}
+
+.is-dragging-piece .text-line,
+.is-dragging-piece .text-piece {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.text-piece.sortable-dragging .idx-badge,
+.text-piece.sortable-dragging .suffix {
+    display: none !important;
+}
+
 /* Visualização limpa (Sem outlines) */
 #resultado:not(.show-outlines) .text-line {
     display: block; 

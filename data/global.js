@@ -146,4 +146,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof window.registrarDespachoEventos === 'function') {
         window.registrarDespachoEventos();
     }
+
+    window.atualizarSufixosVisuais = function () {
+        if (!resultadoDiv) return;
+
+        const lines = resultadoDiv.querySelectorAll('.text-line');
+        lines.forEach(line => {
+            const pieces = line.querySelectorAll('.text-piece');
+            pieces.forEach((piece, idx) => {
+                const suffix = piece.querySelector('.suffix');
+                if (!suffix) return;
+
+                // Mantém ponto final no último bloco da linha e espaço entre blocos
+                suffix.textContent = (idx === pieces.length - 1) ? '.' : ' ';
+            });
+        });
+    };
 });

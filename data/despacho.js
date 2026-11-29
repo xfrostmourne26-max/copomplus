@@ -27,6 +27,35 @@ if (document.readyState === "loading") {
 
 let naturezasDosTexosExibidos = [];
 
+function modoEdicaoEstaAtivoNoDespacho() {
+    const txtResultado = document.getElementById("resultado");
+    const estadoEditando = (typeof EstadoFluxo !== "undefined" && window.estadoAtual === EstadoFluxo.EDITANDO);
+    return Boolean(estadoEditando || (txtResultado && txtResultado.classList.contains("modo-edicao-ativo")));
+}
+
+function upsertBlocoPreservandoOrdem(idUnico, texto, ordemContexto, ordemExibicao) {
+    const existente = document.querySelector(`#resultado .text-piece[data-card-id="${idUnico}"]`);
+    if (existente) {
+        const linhaAtual = existente.closest(".text-line");
+        const ctxAtual = linhaAtual
+            ? parseInt(linhaAtual.getAttribute("data-contexto") ?? ordemContexto, 10)
+            : parseInt(existente.getAttribute("data-ordem-contexto") ?? ordemContexto, 10);
+
+        const pesoManual = existente.dataset.manualOrder === "true"
+            ? null
+            : ordemExibicao;
+
+        window.addBlocoTexto?.(
+            idUnico,
+            texto,
+            Number.isNaN(ctxAtual) ? ordemContexto : ctxAtual,
+            pesoManual
+        );
+    } else {
+        window.addBlocoTexto?.(idUnico, texto, ordemContexto, ordemExibicao);
+    }
+}
+
 window.gerarDespacho = function() {
     const txtResultado = document.getElementById("resultado");
     if (!txtResultado) return;
@@ -63,19 +92,27 @@ window.gerarDespacho = function() {
     });
 
     blocosParaAdicionar.forEach(bloco => {
-        window.addBlocoTexto?.(bloco.idUnico, bloco.texto, bloco.ordemContexto, bloco.ordemExibicao);
+        upsertBlocoPreservandoOrdem(bloco.idUnico, bloco.texto, bloco.ordemContexto, bloco.ordemExibicao);
     });
 
-    if (window.estadoAtual === EstadoFluxo.CATEGORIZANDO) {
-        gerarTextoCateg();
-        if (window.naturezaRelacionada && window.naturezaRelacionada.id) {
-            naturezasDosTexosExibidos.push(window.naturezaRelacionada.id);
+    if (typeof EstadoFluxo !== "undefined") {
+        if (window.estadoAtual === EstadoFluxo.CATEGORIZANDO) {
+            gerarTextoCateg();
+            if (window.naturezaRelacionada && window.naturezaRelacionada.id) {
+                naturezasDosTexosExibidos.push(window.naturezaRelacionada.id);
+            }
+        } else if (window.estadoAtual === EstadoFluxo.COMPLEMENTANDO) {
+            gerarTextoComplemento();
+            if (window.naturezaRelacionada && window.naturezaRelacionada.id) {
+                naturezasDosTexosExibidos.push(window.naturezaRelacionada.id);
+            }
         }
-    } else if (window.estadoAtual === EstadoFluxo.COMPLEMENTANDO) {
-        gerarTextoComplemento();
-        if (window.naturezaRelacionada && window.naturezaRelacionada.id) {
-            naturezasDosTexosExibidos.push(window.naturezaRelacionada.id);
-        }
+    }
+
+    if (modoEdicaoEstaAtivoNoDespacho() && typeof window.ativarModoEdicao === "function") {
+        window.ativarModoEdicao();
+    } else if (typeof window.sincronizarEstadoEdicao === "function") {
+        window.sincronizarEstadoEdicao();
     }
 
     atualizarPainelDeProbabilidades(naturezasDosTexosExibidos);
@@ -88,7 +125,7 @@ function gerarTextoCateg() {
     const idCategoria = "bloco_categoria_output";
 
     if (window.textoNovaCategoria) {
-        window.addBlocoTexto?.(idCategoria, window.textoNovaCategoria, 0, null);
+        upsertBlocoPreservandoOrdem(idCategoria, window.textoNovaCategoria, 0, null);
         setTimeout(() => {
             const el = document.querySelector(`.text-piece[data-card-id="${idCategoria}"]`);
             if (el) {
@@ -163,8 +200,14 @@ function gerarTextoComplemento() {
                 const blocoExistente = document.querySelector(`.text-piece[data-card-id="${idFantasma}"]`);
 
                 if (blocoExistente) {
-                    ctxFantasma = parseInt(blocoExistente.getAttribute('data-ordem-contexto') || ctxFantasma, 10);
-                    exibirFantasma = parseFloat(blocoExistente.getAttribute('data-peso') || 0);
+                    const linhaAtual = blocoExistente.closest('.text-line');
+                    ctxFantasma = linhaAtual
+                        ? parseInt(linhaAtual.getAttribute('data-contexto') || ctxFantasma, 10)
+                        : parseInt(blocoExistente.getAttribute('data-ordem-contexto') || ctxFantasma, 10);
+
+                    exibirFantasma = blocoExistente.dataset.manualOrder === "true"
+                        ? null
+                        : parseFloat(blocoExistente.getAttribute('data-peso') || 0);
                 } else if (window.posicaoSugeridaProximaOpcao) {
                     ctxFantasma = window.posicaoSugeridaProximaOpcao.contexto;
                     exibirFantasma = window.posicaoSugeridaProximaOpcao.peso;
@@ -199,10 +242,10 @@ function gerarTextoComplemento() {
                         : [];
 
                     if (aditivoPosicaoFantasma === 'antes') {
-                        const temAntes = irmaos.some(b => parseFloat(b.getAttribute('data-peso') || 0) < exibirFantasma);
+                        const temAntes = irmaos.some(b => parseFloat(b.getAttribute('data-peso') || 0) < (exibirFantasma ?? 0));
                         if (temAntes) textoFantasma = `${aditivoTextoFantasma} ${textoFantasma}`;
                     } else if (aditivoPosicaoFantasma === 'depois') {
-                        const temDepois = irmaos.some(b => parseFloat(b.getAttribute('data-peso') || 0) > exibirFantasma);
+                        const temDepois = irmaos.some(b => parseFloat(b.getAttribute('data-peso') || 0) > (exibirFantasma ?? 0));
                         if (temDepois) textoFantasma = `${textoFantasma} ${aditivoTextoFantasma}`;
                     }
                 }
@@ -505,19 +548,10 @@ window.copiarTexto = async function() {
             if (!sucesso) throw new Error("Falha no fallback document.execCommand('copy')");
         }
 
-        if (typeof mostrarToast === "function") {
-            mostrarToast("Texto copiado com sucesso!");
-        } else {
-            const toast = document.getElementById("toastCopia");
-            if (toast) {
-                toast.textContent = "Texto copiado com sucesso!";
-                toast.classList.add("visivel");
-                clearTimeout(toast._timer);
-                toast._timer = setTimeout(() => toast.classList.remove("visivel"), 2200);
-            }
-        }
+        exibirFeedbackCopia("Texto copiado com sucesso!");
     } catch (err) {
         console.error("Erro ao copiar o texto:", err);
+        exibirFeedbackCopia("Não foi possível copiar o texto.");
     }
 };
 
