@@ -494,6 +494,19 @@ window.obterTextoDoDespacho = function() {
 
     let resultadoFinal = textoLinhas.join("\n").trim();
 
+    const blocoCabecalho = resultadoEl.querySelector(".bloco-cabecalho-resultado");
+    if (blocoCabecalho) {
+        let txtSolicitacao = blocoCabecalho.innerText.replace(/\u00a0/g, " ").trim();
+        if (txtSolicitacao && !txtSolicitacao.startsWith("--")) {
+            if (!/[.!?]$/.test(txtSolicitacao)) {
+                txtSolicitacao += ".";
+            }
+            resultadoFinal = resultadoFinal
+                ? `${resultadoFinal} ${txtSolicitacao}`
+                : txtSolicitacao;
+        }
+    }
+
     const blocoSolicitacao = resultadoEl.querySelector(".bloco-solicitacao-resultado");
     if (blocoSolicitacao) {
         let txtSolicitacao = blocoSolicitacao.innerText.replace(/\u00a0/g, " ").trim();
@@ -526,7 +539,7 @@ window.copiarTexto = async function() {
 
     const textoParaCopiar = window.obterTextoDoDespacho();
     if (!textoParaCopiar) {
-        console.warn("copiarTexto: nenhum texto disponível para copiar.");
+        exibirFeedbackCopia("nenhum texto disponível para copiar.");
         return;
     }
 

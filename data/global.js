@@ -53,8 +53,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (nome || contato) {
             const linhaId = [];
-            if (nome) linhaId.push(`<strong>NOME:</strong> ${nome.toUpperCase()}`);
-            if (contato) linhaId.push(`<strong>CONTATO:</strong> ${contato}`);
+            if (nome) linhaId.push(`NOME:${nome.toUpperCase()}`);
+            if (contato) linhaId.push(`CONTATO:${contato}`);
             linhas.push(linhaId.join(' | '));
         }
 
@@ -66,7 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (cidade) partesEndereco.push(`- ${cidade.toUpperCase()}`);
 
         if (partesEndereco.length > 0) {
-            linhas.push(`<strong>LOCALIZAÇÃO:</strong> ${partesEndereco.join(' ')}`);
+            linhas.push(`LOCALIZAÇÃO:${partesEndereco.join(' ')}`);
         }
 
         if (linhas.length === 0) {
